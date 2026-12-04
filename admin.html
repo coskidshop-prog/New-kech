@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Kech Shop — Admin Dashboard</title>
+  <style>
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+    body { margin: 0; background: #0f172a; color: #f8fafc; padding: 16px; }
+    .container { max-width: 540px; margin: 24px auto; }
+    .card { background: #1e293b; padding: 24px; border-radius: 14px; box-shadow: 0 10px 25px rgba(0,0,0,0.3); margin-bottom: 20px; }
+    h1, h2 { margin-top: 0; font-size: 1.4rem; }
+    label { display: block; font-size: 0.85rem; color: #94a3b8; margin-bottom: 6px; margin-top: 14px; }
+    input, textarea, select {
+      width: 100%; padding: 12px; border-radius: 8px; border: 1px solid #334155;
+      background: #0f172a; color: #fff; font-size: 1rem;
+    }
+    button {
+      width: 100%; padding: 14px; margin-top: 18px; border: none; border-radius: 8px;
+      background: #22c55e; color: #052e16; font-weight: 700; font-size: 1rem; cursor: pointer;
+    }
+    button:disabled { opacity: 0.6; cursor: not-allowed; }
+    .btn-logout { background: #334155; color: #f8fafc; width: auto; padding: 8px 14px; margin: 0; font-size: 0.85rem; }
+    .header-row { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; }
+    .product-item { display: flex; align-items: center; gap: 12px; padding: 12px 0; border-bottom: 1px solid #334155; }
+    .product-item img { width: 56px; height: 56px; object-fit: cover; border-radius: 8px; background: #0f172a; }
+    .product-info { flex: 1; }
+    .product-info h4 { margin: 0 0 4px; font-size: 0.95rem; }
+    .product-info p { margin: 0; color: #22c55e; font-weight: 600; font-size: 0.9rem; }
+    .btn-delete { background: #ef4444; color: #fff; width: auto; padding: 8px 12px; margin: 0; font-size: 0.8rem; }
+    .hidden { display: none; }
+    #status { margin-top: 12px; font-size: 0.9rem; text-align: center; color: #38bdf8; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <!-- LOGIN SCREEN -->
+    <div id="login-section" class="card">
+      <h1>Kech Shop Admin Login</h1>
+      <form id="login-form">
+        <label>Admin Email</label>
+        <input type="email" id="email" placeholder="admin@kechshop.com" required />
+        <label>Password</label>
+        <input type="password" id="password" placeholder="••••••••" required />
+        <button type="submit" id="login-btn">Sign In</button>
+      </form>
+      <p id="login-error" style="color:#f87171; font-size:0.9rem; margin-top:10px;"></p>
+    </div>
+
+    <!-- DASHBOARD SCREEN -->
+    <div id="dashboard-section" class="hidden">
+      <div class="card">
+        <div class="header-row">
+          <h2>Upload New Product</h2>
+          <button id="logout-btn" class="btn-logout">Logout</button>
+        </div>
+
+        <form id="product-form">
+          <label>Product Name</label>
+          <input type="text" id="prod-name" placeholder="e.g. Vintage Streetwear Tee" required />
+
+          <label>Price (₦)</label>
+          <input type="number" id="prod-price" placeholder="e.g. 15000" required />
+
+          <label>Category</label>
+          <input type="text" id="prod-category" placeholder="e.g. Shirts, Shoes, Accessories" />
+
+          <label>Description</label>
+          <textarea id="prod-desc" rows="2" placeholder="Sizes available, material, etc."></textarea>
+
+          <label>Product Photo</label>
+          <input type="file" id="prod-image" accept="image/*" required />
+
+          <button type="submit" id="upload-btn">Publish Product</button>
+        </form>
+        <div id="status"></div>
+      </div>
+
+      <!-- LIVE INVENTORY LIST -->
+      <div class="card">
+        <h2>Live Store Products</h2>
+        <div id="product-list"><p style="color:#94a3b8;">Loading products...</p></div>
+      </div>
+    </div>
+  </div>
+
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+    import { getAuth, signInWithEmailAndPassword, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+    import { getFirestore, collection, addDoc, onSnapshot, deleteDoc, doc, query, orderBy } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+
+    const firebaseConfig = {
+      apiKey: "AIzaSyBuJU314_hDCbs132N9V02paYUpcJR21qc",
+      authDomain: "kech-18395.firebaseapp.com",
+      projectId: "kech-18395",
+      storageBucket: "kech-18395.firebasestorage.app",
+      messagingSenderId: "308061537012",
+      appId: "1:308061537012:web:1ee65386e7ebe7fd02d4a1"
+    };
+
+    const CLOUDINARY_CLOUD_NAME = "pzjysv9u";
+    const CLOUDINARY_UPLOAD_PRESET = "Kech shop";
+
+    const app = initializeApp(firebaseConfig);
+    const auth = getAuth(app);
+    const db = getFirestore(app);
+
+    const loginSection = document.getElementById("login-section");
+    const dashboardSection = document.getElementById("dashboard-section");
+    const statusText = document.getElementById("status");
+
+    // Auth state listener
+    onAuthStateChanged(auth, (user) => {
+      if (user) {
+        loginSection.classList.add("hidden");
+        dashboardSection.classList.remove("hidden");
+        loadProducts();
+      } else {
+        loginSection.classList.remove("hidden");
+        dashboardSection.classList.add("hidden");
+      }
+    });
+
+    // Login handler
+    document.getElementById("login-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const email = document.getElementById("email").value;
+      const password = document.getElementById("password").value;
+      const errorEl = document.getElementById("login-error");
+      errorEl.textContent = "";
+
+      try {
+        await signInWithEmailAndPassword(auth, email, password);
+      } catch (err) {
+        errorEl.textContent = "Invalid email or password.";
+      }
+    });
+
+    // Logout handler
+    document.getElementById("logout-btn").addEventListener("click", () => signOut(auth));
+
+    // Upload product handler
+    document.getElementById("product-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const btn = document.getElementById("upload-btn");
+      const file = document.getElementById("prod-image").files[0];
+      if (!file) return;
+
+      btn.disabled = true;
+      statusText.textContent = "Uploading image to Cloudinary...";
+
+      try {
+        // 1. Upload to Cloudinary
+        const formData = new FormData();
+        formData.append("file", file);
+        formData.append("upload_preset", CLOUDINARY_UPLOAD_PRESET);
+
+        const res = await fetch(`https://api.cloudinary.com/v1_1/${CLOUDINARY_CLOUD_NAME}/image/upload`, {
+          method: "POST",
+          body: formData
+        });
+        const imgData = await res.json();
+        if (!imgData.secure_url) throw new Error(imgData.error?.message || "Cloudinary upload failed");
+
+        // 2. Save product details to Firebase Firestore
+        statusText.textContent = "Saving product to store database...";
+        await addDoc(collection(db, "products"), {
+          name: document.getElementById("prod-name").value,
+          price: Number(document.getElementById("prod-price").value),
+          category: document.getElementById("prod-category").value || "General",
+          description: document.getElementById("prod-desc").value || "",
+          imageUrl: imgData.secure_url,
+          createdAt: Date.now()
+        });
+
+        document.getElementById("product-form").reset();
+        statusText.textContent = "✅ Product is now live on Kech Shop!";
+      } catch (err) {
+        statusText.textContent = "❌ Error: " + err.message;
+      } finally {
+        btn.disabled = false;
+      }
+    });
+
+    // Live product list & delete
+    function loadProducts() {
+      const q = query(collection(db, "products"), orderBy("createdAt", "desc"));
+      onSnapshot(q, (snapshot) => {
+        const list = document.getElementById("product-list");
+        if (snapshot.empty) {
+          list.innerHTML = "<p style='color:#94a3b8;'>No products uploaded yet.</p>";
+          return;
+        }
+        list.innerHTML = "";
+        snapshot.forEach((docSnap) => {
+          const item = docSnap.data();
+          const div = document.createElement("div");
+          div.className = "product-item";
+          div.innerHTML = `
+            <img src="${item.imageUrl}" alt="${item.name}" />
+            <div class="product-info">
+              <h4>${item.name}</h4>
+              <p>₦${Number(item.price).toLocaleString()}</p>
+            </div>
+            <button class="btn-delete" data-id="${docSnap.id}">Delete</button>
+          `;
+          div.querySelector(".btn-delete").addEventListener("click", async () => {
+            if (confirm(`Delete "${item.name}"?`)) {
+              await deleteDoc(doc(db, "products", docSnap.id));
+            }
+          });
+          list.appendChild(div);
+        });
+      });
+    }
+  </script>
+</body>
+</html>
